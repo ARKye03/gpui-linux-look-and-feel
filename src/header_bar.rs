@@ -8,7 +8,7 @@ use gpui_component::{
     toolbar::Toolbar,
 };
 
-use crate::layout::{Layout, layout};
+use crate::layout::{client_chrome, layout};
 
 #[derive(IntoElement, Default)]
 pub struct HeaderBar {
@@ -53,9 +53,9 @@ fn search_field(state: &Entity<InputState>) -> impl IntoElement {
 }
 
 impl RenderOnce for HeaderBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        match layout(cx) {
-            Layout::Gnome => {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        match client_chrome(layout(cx), window.window_decorations()) {
+            true => {
                 let center = match &self.search {
                     Some(search) => search_field(search).into_any_element(),
                     None => div().children(self.title).into_any_element(),
@@ -66,7 +66,7 @@ impl RenderOnce for HeaderBar {
                     .child(div().flex().items_center().pr(px(8.)).children(self.end))
                     .into_any_element()
             }
-            Layout::Kde => Toolbar::new("header-bar")
+            false => Toolbar::new("header-bar")
                 .w_full()
                 .contents(self.start)
                 .content(div().flex_1().children(self.title))
@@ -91,6 +91,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
+    use crate::layout::Layout;
 
     struct Host {
         search: Option<Entity<InputState>>,
@@ -159,6 +160,8 @@ mod tests {
         press_and_drift(cx, at);
         let focused = cx.update(|window, cx| search.read(cx).focus_handle(cx).is_focused(window));
         assert!(focused);
+        cx.simulate_input("abc");
+        assert_eq!(search.read_with(cx, |s, _| s.value()), "abc");
         // TestPlatform's start_window_move panics, so the drift above already proves no drag;
         // the probe shows the press never reaches ancestors such as TitleBar.
         assert!(!probe.get());

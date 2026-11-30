@@ -7,7 +7,7 @@ use native_theme_gpui::ThemeSubscription;
 
 use crate::{
     header_bar::HeaderBar,
-    layout::{Layout, follow_system, layout},
+    layout::{Layout, client_chrome, follow_system, layout},
     toast::{ToastHost, register},
 };
 
@@ -88,32 +88,29 @@ impl AppWindow {
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let header = self.header.as_ref().map(|h| h(window, cx));
-        let body = h_flex().flex_1().min_h_0().children(self.sidebar.clone());
-        let inner = match layout(cx) {
-            // Client decorations: without a HeaderBar the window would have no controls.
-            Layout::Gnome => v_flex()
-                .size_full()
-                .child(header.unwrap_or_default())
-                .child(
-                    body.child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .h_full()
-                            .children(self.content.clone())
-                            .child(self.toasts.clone()),
-                    ),
-                ),
-            Layout::Kde => v_flex().size_full().children(header).child(
-                body.child(
-                    v_flex()
-                        .flex_1()
-                        .h_full()
-                        .child(self.toasts.clone())
-                        .child(div().flex_1().min_h_0().children(self.content.clone())),
-                ),
-            ),
+        // Client decorations: without a HeaderBar the window would have no controls.
+        let header = match client_chrome(layout(cx), window.window_decorations()) {
+            true => Some(header.unwrap_or_default()),
+            false => header,
         };
+        let body = h_flex().flex_1().min_h_0().children(self.sidebar.clone());
+        let main = match layout(cx) {
+            Layout::Gnome => div()
+                .relative()
+                .flex_1()
+                .h_full()
+                .children(self.content.clone())
+                .child(self.toasts.clone()),
+            Layout::Kde => v_flex()
+                .flex_1()
+                .h_full()
+                .child(self.toasts.clone())
+                .child(div().flex_1().min_h_0().children(self.content.clone())),
+        };
+        let inner = v_flex()
+            .size_full()
+            .children(header)
+            .child(body.child(main));
         // Both layouts share window_border's element id, so keyed state survives a switch.
         window_border().child(inner)
     }
@@ -184,11 +181,8 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("hi"));
     }
 
-    // TestPlatform's start_window_move is unimplemented!(), so the panic proves a TitleBar drag.
-    #[gpui::test]
-    #[should_panic(expected = "not implemented")]
-    fn scaffold_gnome_without_header_still_has_title_bar(cx: &mut TestAppContext) {
-        let (_, handle) = open(Layout::Gnome, cx);
+    fn press_and_drift_top(l: Layout, cx: &mut TestAppContext) {
+        let (_, handle) = open(l, cx);
         let cx = &mut gpui::VisualTestContext::from_window(handle.into(), cx);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let (at, drift) = (
@@ -201,6 +195,19 @@ mod tests {
             Some(gpui::MouseButton::Left),
             gpui::Modifiers::default(),
         );
+    }
+
+    // TestPlatform's start_window_move is unimplemented!(), so the panic proves a TitleBar drag.
+    #[gpui::test]
+    #[should_panic(expected = "not implemented")]
+    fn scaffold_gnome_without_header_still_has_title_bar(cx: &mut TestAppContext) {
+        press_and_drift_top(Layout::Gnome, cx);
+    }
+
+    // TestWindow reports Server decorations, so KDE gets no TitleBar.
+    #[gpui::test]
+    fn scaffold_kde_with_server_decorations_has_no_title_bar(cx: &mut TestAppContext) {
+        press_and_drift_top(Layout::Kde, cx);
     }
 
     #[gpui::test]

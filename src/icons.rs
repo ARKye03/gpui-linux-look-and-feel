@@ -1,6 +1,5 @@
 use gpui::ImageSource;
-use native_theme_gpui::icons::into_image_source;
-use native_theme_gpui::native_theme::icons::load_custom_icon_in;
+use native_theme_gpui::icons::custom_icon_to_image_source;
 use native_theme_gpui::{IconProvider, IconSet};
 use std::borrow::Cow;
 
@@ -19,14 +18,13 @@ impl IconProvider for NamedIcon<'_> {
 
 /// Looks up a freedesktop icon by name in the system icon theme. `None` if missing.
 pub fn app_icon(name: &str, size: u32) -> Option<ImageSource> {
-    let data = load_custom_icon_in(
+    custom_icon_to_image_source(
         &NamedIcon(name),
         IconSet::Freedesktop,
         None,
         None,
         Some(size),
-    )?;
-    into_image_source(data, None, Some(size))
+    )
 }
 
 #[cfg(test)]

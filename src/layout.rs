@@ -1,4 +1,4 @@
-use gpui::{App, Global, Window};
+use gpui::{App, Decorations, Global, Window};
 use native_theme_gpui::native_theme::{Error, Scheme, Theme, detect::detect_linux_desktop};
 use native_theme_gpui::{LinuxDesktop, ThemeSubscription, apply};
 
@@ -17,6 +17,12 @@ pub fn layout_for(desktop: LinuxDesktop) -> Layout {
     }
 }
 
+// Mutter has no xdg-decoration manager, so a Server request comes back Client: the window
+// then needs our own controls whatever the layout says.
+pub(crate) fn client_chrome(layout: Layout, decorations: Decorations) -> bool {
+    layout == Layout::Gnome || matches!(decorations, Decorations::Client { .. })
+}
+
 pub fn layout(cx: &App) -> Layout {
     cx.try_global::<Layout>().copied().unwrap_or(Layout::Gnome)
 }
@@ -28,9 +34,8 @@ pub fn set_layout(layout: Layout, cx: &mut App) {
 
 pub fn init(cx: &mut App) -> native_theme_gpui::Result<()> {
     gpui_component::init(cx);
-    apply_system_theme(cx)?;
     set_layout(layout_for(detect_linux_desktop()), cx);
-    Ok(())
+    apply_system_theme(cx)
 }
 
 pub fn follow_system(
@@ -83,6 +88,17 @@ mod tests {
         ] {
             assert_eq!(layout_for(d), Layout::Gnome);
         }
+    }
+
+    #[test]
+    fn client_chrome_unless_kde_with_server_decorations() {
+        let client = Decorations::Client {
+            tiling: Default::default(),
+        };
+        assert!(client_chrome(Layout::Gnome, client));
+        assert!(client_chrome(Layout::Gnome, Decorations::Server));
+        assert!(client_chrome(Layout::Kde, client));
+        assert!(!client_chrome(Layout::Kde, Decorations::Server));
     }
 
     #[gpui::test]
