@@ -2337,7 +2337,9 @@ name = "gpui-linux-look-and-feel"
 version = "0.1.0"
 dependencies = [
  "gpui-component",
+ "gpui-kit-assets",
  "gpui-pre",
+ "gpui-pre-platform",
  "native-theme-gpui",
 ]
 
