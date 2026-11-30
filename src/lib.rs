@@ -5,6 +5,7 @@ pub mod icons;
 pub mod layout;
 pub mod selection;
 pub mod sidebar_list;
+pub mod toast;
 pub mod toggle_chip;
 
 pub use action_row::{ActionRow, ordered};
@@ -17,4 +18,5 @@ pub use layout::{Layout, follow_system, init, layout, layout_for, set_layout};
 pub use native_theme_gpui;
 pub use selection::{Selection, SelectionMode};
 pub use sidebar_list::{SelectionChanged, SidebarList};
+pub use toast::{Toast, ToastHost, ToastQueue, register as register_toast_host, toast};
 pub use toggle_chip::ToggleChip;
