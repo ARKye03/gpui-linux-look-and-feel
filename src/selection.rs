@@ -35,12 +35,17 @@ impl Selection {
             self.anchor = Some(index);
         } else if multi && modifiers.shift {
             // The list may have shrunk since the anchor was set.
-            let anchor = self.anchor.unwrap_or(index).min(len - 1);
+            let anchor = (*self.anchor.get_or_insert(index)).min(len - 1);
             self.selected = (anchor.min(index)..=anchor.max(index)).collect();
         } else {
             self.selected = BTreeSet::from([index]);
             self.anchor = Some(index);
         }
+    }
+
+    pub fn retain_below(&mut self, len: usize) {
+        self.selected.retain(|&i| i < len);
+        self.anchor = self.anchor.filter(|&a| a < len);
     }
 
     pub fn is_selected(&self, index: usize) -> bool {
@@ -134,6 +139,26 @@ mod tests {
             5,
         );
         assert_eq!(s.selected(), vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn shift_without_anchor_sets_it() {
+        let mut s = Selection::new(SelectionMode::Multi);
+        s.click(2, shift(), 6);
+        assert_eq!(s.selected(), vec![2]);
+        s.click(4, shift(), 6);
+        assert_eq!(s.selected(), vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn retain_below_drops_stale_indices_and_anchor() {
+        let mut s = Selection::new(SelectionMode::Multi);
+        s.click(1, Modifiers::default(), 6);
+        s.click(4, ctrl(), 6);
+        s.retain_below(3);
+        assert_eq!(s.selected(), vec![1]);
+        s.click(0, shift(), 3);
+        assert_eq!(s.selected(), vec![0]);
     }
 
     #[test]

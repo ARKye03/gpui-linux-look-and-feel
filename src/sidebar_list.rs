@@ -33,6 +33,12 @@ impl SidebarList {
         cx: &mut Context<Self>,
     ) {
         self.rows = rows;
+        let before = self.selection.selected();
+        self.selection.retain_below(self.rows.len());
+        let after = self.selection.selected();
+        if after != before {
+            cx.emit(SelectionChanged(after));
+        }
         cx.notify();
     }
 
@@ -103,6 +109,53 @@ mod tests {
             )
         });
         assert_eq!(*seen.borrow(), vec![vec![1], vec![1, 2]]);
+    }
+
+    #[gpui::test]
+    fn set_rows_prunes_stale_selection(cx: &mut gpui::TestAppContext) {
+        let list = cx.new(|_| SidebarList::new(rows(), SelectionMode::Multi));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let s = seen.clone();
+        cx.update(|cx| {
+            cx.subscribe(&list, move |_, e: &SelectionChanged, _| {
+                s.borrow_mut().push(e.0.clone())
+            })
+            .detach();
+        });
+        list.update(cx, |l, cx| l.click(2, Modifiers::default(), cx));
+        list.update(cx, |l, cx| l.set_rows(rows()[..2].to_vec(), cx));
+        assert!(list.read_with(cx, |l, _| l.selected()).is_empty());
+        assert_eq!(*seen.borrow(), vec![vec![2], vec![]]);
+        list.update(cx, |l, cx| l.set_rows(rows()[..1].to_vec(), cx));
+        assert_eq!(seen.borrow().len(), 2);
+    }
+
+    #[gpui::test]
+    fn renders_icon_rows_and_handles_real_clicks(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let icon = ImageSource::Custom(std::sync::Arc::new(|_, _| None));
+        let rows = ["a", "b", "c"]
+            .map(|l| (Some(icon.clone()), l.into()))
+            .to_vec();
+        let (list, cx) = cx.add_window_view(|_, _| SidebarList::new(rows, SelectionMode::Multi));
+        cx.run_until_parked();
+        let click = |cx: &mut gpui::VisualTestContext, y: f32, m: Modifiers| {
+            cx.simulate_click(gpui::point(px(40.), px(y)), m);
+            list.read_with(cx, |l, _| l.selected())
+        };
+        assert_eq!(click(cx, 20., Modifiers::default()), vec![0]);
+        assert_eq!(click(cx, 55., Modifiers::default()), vec![1]);
+        assert_eq!(
+            click(
+                cx,
+                90.,
+                Modifiers {
+                    control: true,
+                    ..Default::default()
+                }
+            ),
+            vec![1, 2]
+        );
     }
 
     #[gpui::test]
