@@ -89,41 +89,39 @@ impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let header = self.header.as_ref().map(|h| h(window, cx));
         let body = h_flex().flex_1().min_h_0().children(self.sidebar.clone());
-        match layout(cx) {
-            Layout::Gnome => window_border()
-                .child(
-                    v_flex().size_full().children(header).child(
-                        body.child(
-                            div()
-                                .relative()
-                                .flex_1()
-                                .h_full()
-                                .children(self.content.clone())
-                                .child(self.toasts.clone()),
-                        ),
-                    ),
-                )
-                .into_any_element(),
-            Layout::Kde => v_flex()
+        let inner = match layout(cx) {
+            // Client decorations: without a HeaderBar the window would have no controls.
+            Layout::Gnome => v_flex()
                 .size_full()
-                .children(header)
+                .child(header.unwrap_or_default())
                 .child(
                     body.child(
-                        v_flex()
+                        div()
+                            .relative()
                             .flex_1()
                             .h_full()
-                            .child(self.toasts.clone())
-                            .child(div().flex_1().min_h_0().children(self.content.clone())),
+                            .children(self.content.clone())
+                            .child(self.toasts.clone()),
                     ),
-                )
-                .into_any_element(),
-        }
+                ),
+            Layout::Kde => v_flex().size_full().children(header).child(
+                body.child(
+                    v_flex()
+                        .flex_1()
+                        .h_full()
+                        .child(self.toasts.clone())
+                        .child(div().flex_1().min_h_0().children(self.content.clone())),
+                ),
+            ),
+        };
+        // Both layouts share window_border's element id, so keyed state survives a switch.
+        window_border().child(inner)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{TestAppContext, WindowHandle};
+    use gpui::{TestAppContext, WindowHandle, px};
     use gpui_component::Root;
 
     use super::*;
@@ -184,6 +182,25 @@ mod tests {
             a.toasts.read(cx).current().map(|t| t.message.clone())
         });
         assert_eq!(shown.as_deref(), Some("hi"));
+    }
+
+    // TestPlatform's start_window_move is unimplemented!(), so the panic proves a TitleBar drag.
+    #[gpui::test]
+    #[should_panic(expected = "not implemented")]
+    fn scaffold_gnome_without_header_still_has_title_bar(cx: &mut TestAppContext) {
+        let (_, handle) = open(Layout::Gnome, cx);
+        let cx = &mut gpui::VisualTestContext::from_window(handle.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (at, drift) = (
+            gpui::point(px(200.), px(10.)),
+            gpui::point(px(203.), px(10.)),
+        );
+        cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+        cx.simulate_mouse_move(
+            drift,
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::default(),
+        );
     }
 
     #[gpui::test]
