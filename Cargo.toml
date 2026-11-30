@@ -2,5 +2,12 @@
 name = "gpui-linux-look-and-feel"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 
 [dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.12" }
+gpui-component = "0.10"
+native-theme-gpui = { version = "0.8", features = ["native", "watch"] }
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
