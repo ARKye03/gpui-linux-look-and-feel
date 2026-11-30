@@ -168,9 +168,9 @@ struct ToastHosts(HashMap<WindowId, WeakEntity<ToastHost>>);
 impl Global for ToastHosts {}
 
 pub fn register(window: &Window, host: &Entity<ToastHost>, cx: &mut App) {
-    cx.default_global::<ToastHosts>()
-        .0
-        .insert(window.window_handle().window_id(), host.downgrade());
+    let hosts = &mut cx.default_global::<ToastHosts>().0;
+    hosts.retain(|_, h| h.upgrade().is_some());
+    hosts.insert(window.window_handle().window_id(), host.downgrade());
 }
 
 pub fn toast(window: &mut Window, cx: &mut App, toast: Toast) {
@@ -185,7 +185,7 @@ pub fn toast(window: &mut Window, cx: &mut App, toast: Toast) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{AppContext as _, InteractiveElement as _, TestAppContext};
 
     use super::*;
 
@@ -271,21 +271,112 @@ mod tests {
         assert_eq!(host_msg(&host, cx).as_deref(), Some("c"));
     }
 
-    #[gpui::test]
-    fn renders_both_layouts_and_close_dismisses(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        for l in [Layout::Gnome, Layout::Kde] {
-            cx.update(|cx| crate::layout::set_layout(l, cx));
-            let (host, cx) = cx.add_window_view(|_, _| ToastHost::new());
-            host.update(cx, |h, cx| {
-                h.show(Toast::new("a"), cx);
-                h.show(Toast::new("b"), cx);
-            });
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            host.update(cx, |h, cx| h.dismiss(cx));
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            assert_eq!(host_msg(&host, cx).as_deref(), Some("b"));
+    struct Wrap(Entity<ToastHost>);
+
+    impl Render for Wrap {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .relative()
+                .size_full()
+                .debug_selector(|| "wrap".into())
+                .child(self.0.clone())
         }
+    }
+
+    fn open_wrapped(
+        l: Layout,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ToastHost>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::layout::set_layout(l, cx);
+        });
+        let (wrap, cx) = cx.add_window_view(|_, cx| Wrap(cx.new(|_| ToastHost::new())));
+        let host = wrap.read_with(cx, |w, _| w.0.clone());
+        host.update(cx, |h, cx| {
+            h.show(Toast::new("a"), cx);
+            h.show(Toast::new("b"), cx);
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        (host, cx)
+    }
+
+    // The close control sits at the right end of the toast, so a real click
+    // sweeping the right half of the toast row must dismiss it there and nowhere left of center.
+    fn click_sweep_dismisses(
+        host: &Entity<ToastHost>,
+        cx: &mut gpui::VisualTestContext,
+        l: Layout,
+    ) -> f32 {
+        let wrap = cx.debug_bounds("wrap").unwrap();
+        let (y0, y1) = match l {
+            Layout::Gnome => (wrap.bottom() - px(70.), wrap.bottom()),
+            Layout::Kde => (wrap.top(), wrap.top() + px(60.)),
+        };
+        let mut y = y0;
+        while y < y1 {
+            let mut x = wrap.right() - px(2.);
+            while x > wrap.center().x {
+                cx.simulate_click(gpui::point(x, y), gpui::Modifiers::default());
+                if host_msg(host, cx).as_deref() == Some("b") {
+                    return f32::from(x);
+                }
+                x -= px(6.);
+            }
+            y += px(4.);
+        }
+        panic!("no click dismissed the toast");
+    }
+
+    #[gpui::test]
+    fn gnome_close_button_click_dismisses(cx: &mut TestAppContext) {
+        let (host, cx) = open_wrapped(Layout::Gnome, cx);
+        assert_eq!(host_msg(&host, cx).as_deref(), Some("a"));
+        click_sweep_dismisses(&host, cx, Layout::Gnome);
+    }
+
+    #[gpui::test]
+    fn kde_alert_close_click_dismisses(cx: &mut TestAppContext) {
+        let (host, cx) = open_wrapped(Layout::Kde, cx);
+        assert_eq!(host_msg(&host, cx).as_deref(), Some("a"));
+        let x = click_sweep_dismisses(&host, cx, Layout::Kde);
+        let wrap = cx.debug_bounds("wrap").unwrap();
+        assert!(
+            x > f32::from(wrap.right() - px(60.)),
+            "close at the right edge, got {x}"
+        );
+    }
+
+    #[gpui::test]
+    fn dismissing_early_cancels_the_old_timer(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|_, _| ToastHost::new());
+        host.update(cx, |h, cx| {
+            h.show(Toast::new("a"), cx);
+            h.show(Toast::new("b"), cx);
+        });
+        cx.executor().advance_clock(Duration::from_secs(2));
+        host.update(cx, |h, cx| h.dismiss(cx));
+        cx.executor().advance_clock(Duration::from_millis(3500));
+        cx.run_until_parked();
+        assert_eq!(host_msg(&host, cx).as_deref(), Some("b"));
+        cx.executor().advance_clock(Duration::from_millis(1500));
+        cx.run_until_parked();
+        assert_eq!(host_msg(&host, cx), None);
+    }
+
+    #[gpui::test]
+    fn register_prunes_dead_hosts(cx: &mut TestAppContext) {
+        let w1 = cx.add_window(|_, _| ToastHost::new());
+        let w2 = cx.add_window(|_, _| ToastHost::new());
+        let orphan = cx.new(|_| ToastHost::new());
+        w1.update(cx, |_, window, cx| register(window, &orphan, cx))
+            .unwrap();
+        drop(orphan);
+        let live = cx.new(|_| ToastHost::new());
+        w2.update(cx, |_, window, cx| register(window, &live, cx))
+            .unwrap();
+        assert_eq!(cx.update(|cx| cx.global::<ToastHosts>().0.len()), 1);
     }
 
     #[gpui::test]
