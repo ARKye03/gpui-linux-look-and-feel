@@ -1,11 +1,8 @@
 # gpui-linux-look-and-feel
 
-GNOME- and KDE-native layout for [GPUI](https://gpui.rs) apps. Linux only.
+Make a [GPUI](https://gpui.rs) app look native on GNOME and KDE. Linux only.
 
-- GNOME: client-side header bar, in-window toast.
-- KDE: server-side title bar, toolbar, message bar.
-- Layout is picked from the running desktop; switch it live with `set_layout`.
-- Follows the system light/dark theme (where the desktop supports watching it).
+On GNOME you get a client-side header bar and in-window toasts; on KDE, a server-side title bar, toolbar and message bar. The layout is picked from the running desktop, and `set_layout` switches it live. Colors follow the system light/dark theme where the desktop lets it be watched.
 
 ## Parts
 
@@ -18,7 +15,7 @@ GNOME- and KDE-native layout for [GPUI](https://gpui.rs) apps. Linux only.
 
 ## Pins
 
-Use the same versions, or the crate's re-exports (`gpui`, `gpui_component`, `native_theme_gpui`), so a single copy of each is built:
+Use these exact versions, or the crate's re-exports (`gpui`, `gpui_component`, `native_theme_gpui`), so only one copy of each gets built:
 
 ```toml
 gpui = { package = "gpui-pre", version = "=0.3.12" }
@@ -28,7 +25,7 @@ gpui-kit-assets = "0.10" # icons for window controls and toast close
 native-theme-gpui = { version = "0.8", features = ["native", "watch"] }
 ```
 
-Do not bump one alone.
+Bump them together, never one alone.
 
 ## Usage
 
